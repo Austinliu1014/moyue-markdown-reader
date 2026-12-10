@@ -2244,7 +2244,7 @@ dependencies = [
 
 [[package]]
 name = "moyue-markdown-reader"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

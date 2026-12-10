@@ -2,6 +2,14 @@
 
 墨阅是一款本地优先的 Markdown 桌面应用，使用 Tauri 2、Rust、React、TypeScript、Vite、Zustand、Tailwind CSS、Radix UI 和 CodeMirror 6 构建。第一版聚焦高质量阅读，同时提供知识库文件树、源码编辑、自动保存、全文搜索、标签、反向链接、关系图谱、会话恢复、HTML 导出和打印。
 
+## 安装与日常使用
+
+从 [GitHub Releases](https://github.com/Austinliu1014/moyue-markdown-reader/releases/latest) 下载 Apple Silicon Mac 安装包。其他平台可参考下方源码构建说明。
+
+- 打开一个 Markdown 文件，或选择一个文件夹作为本地知识库。
+- 编辑后可以直接切换标签；墨阅会自动保存仍打开的文档，也可以用 `Cmd+S`（macOS）或 `Ctrl+S`（Windows/Linux）立即保存当前文档。
+- 重新打开墨阅时会尝试恢复上一次的标签和活动文件。已移动或删除的文件会跳过。
+
 ## 功能截图位置
 
 运行 `npm run tauri dev` 后可在应用首页、三栏阅读界面、图谱视图和设置中心截图。建议保存到 `docs/screenshots/`。

@@ -105,7 +105,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       const existing = state.tabs.find((tab) => tab.path === file.path);
       const title = file.relativePath.split("/").pop() ?? file.relativePath;
       const nextTab: OpenTab = existing
-        ? { ...existing, content: file.content, originalContent: file.content, modified: file.modified }
+        ? existing.content !== existing.originalContent
+          ? existing
+          : { ...existing, content: file.content, originalContent: file.content, modified: file.modified }
         : {
             path: file.path,
             relativePath: file.relativePath,
@@ -137,7 +139,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) =>
         tab.path === file.path
-          ? { ...tab, content: file.content, originalContent: file.content, modified: file.modified }
+          ? { ...tab, originalContent: file.content, modified: file.modified }
           : tab,
       ),
       autoSaveState: "saved",

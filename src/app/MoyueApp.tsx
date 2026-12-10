@@ -21,8 +21,9 @@ import {
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
+import { createDocumentSaveQueue, restoreDocumentTabs } from "../services/documentPersistence";
 import { api, chooseMarkdownFile, chooseWorkspaceFolder } from "../services/tauri";
 import { selectActiveTab, useAppStore, type AppStoreState } from "../stores/appStore";
 import { documentStats } from "../markdown/renderer/markdown";
@@ -35,11 +36,16 @@ import { PreviewPane } from "../features/reader/PreviewPane";
 import { RightPanel } from "../features/properties/RightPanel";
 import { GraphPanel } from "../features/graph/GraphPanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
+import { version as APP_VERSION } from "../../package.json";
+
+const saveDocument = createDocumentSaveQueue(api.saveMarkdown);
 
 export function MoyueApp() {
   const store = useAppStore();
   const activeTab = useAppStore(selectActiveTab);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sessionReady, setSessionReady] = useState(false);
+  const sessionWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [backlinks, setBacklinks] = useState<LinkInfo[]>([]);
@@ -49,13 +55,14 @@ export function MoyueApp() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenDrop: (() => void) | undefined;
+    let sessionRestored = false;
     let drainingStartupFiles = false;
     let startupDrainRequested = false;
 
     listen("moyue-open-file", () => {
       // The native side queues the path before emitting so this also handles
       // events that arrive while the WebView is still mounting.
-      void consumeStartupFiles();
+      if (sessionRestored && !disposed) void consumeStartupFiles();
     })
       .then((dispose) => {
         if (disposed) dispose();
@@ -94,17 +101,22 @@ export function MoyueApp() {
     };
 
     async function initialize() {
-      const session = await api.loadSession().catch(() => undefined);
-      if (disposed) return;
-      if (session) store.hydrateSession(session);
-      void refreshLibraryLists();
-
-      const openedStartupFile = await consumeStartupFiles();
-      if (disposed) return;
-      if (openedStartupFile) return;
-
-      if (session?.workspaceRoot) {
-        await openWorkspace(session.workspaceRoot);
+      try {
+        const session = await api.loadSession().catch(() => undefined);
+        if (disposed) return;
+        if (session) store.hydrateSession(session);
+        if (session?.workspaceRoot && !useAppStore.getState().workspace) {
+          await openWorkspace(session.workspaceRoot);
+        }
+        if (disposed) return;
+        const activePath = await restoreDocumentTabs(session, api.openFile, store.openTab, () => disposed);
+        if (disposed) return;
+        if (activePath) useAppStore.setState({ activePath });
+        sessionRestored = true;
+        await consumeStartupFiles();
+        if (!disposed) void refreshLibraryLists();
+      } finally {
+        if (!disposed) setSessionReady(true);
       }
     }
 
@@ -139,14 +151,22 @@ export function MoyueApp() {
   }, [store.theme]);
 
   useEffect(() => {
-    const session = store.session();
-    const timer = window.setTimeout(() => api.saveSession(session).catch(() => undefined), 500);
+    if (!sessionReady) return;
+    const timer = window.setTimeout(() => {
+      const session = useAppStore.getState().session();
+      sessionWrites.current = sessionWrites.current
+        .then(() => api.saveSession(session))
+        .catch(() => undefined);
+    }, 500);
     return () => window.clearTimeout(timer);
   }, [
+    sessionReady,
     store.workspace?.root,
     store.activePath,
     store.mode,
     store.sidebarPanel,
+    store.leftCollapsed,
+    store.rightCollapsed,
     store.locale,
     store.theme,
     store.tabs.length,
@@ -165,22 +185,13 @@ export function MoyueApp() {
   }, [activeTab?.path, store.workspace?.root, store.tabs.length]);
 
   useEffect(() => {
-    if (!activeTab || activeTab.content === activeTab.originalContent) return;
-    store.setAutoSaveState("saving");
+    if (!store.tabs.some((tab) => tab.content !== tab.originalContent)) return;
     const timer = window.setTimeout(() => {
-      api
-        .saveMarkdown(activeTab.path, activeTab.content)
-        .then((file) => {
-          store.markSaved(file);
-          if (store.workspace) void api.graphFor(store.workspace.root).then(store.setGraph);
-        })
-        .catch((error) => {
-          store.setAutoSaveState("error");
-          store.setError(String(error));
-        });
+      const dirtyTabs = useAppStore.getState().tabs.filter((tab) => tab.content !== tab.originalContent);
+      if (dirtyTabs.length) void persistTabs(dirtyTabs);
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [activeTab?.content, activeTab?.path]);
+  }, [store.tabs]);
 
   const stats = useMemo(() => (activeTab ? documentStats(activeTab.content) : undefined), [activeTab?.content]);
 
@@ -191,7 +202,6 @@ export function MoyueApp() {
       const file = await api.openFile(selected);
       store.openTab(file);
       await refreshLibraryLists();
-      useAppStore.setState({ mode: store.tabs.length === 0 ? "read" : store.mode });
     } catch (error) {
       store.setError(String(error));
     }
@@ -254,11 +264,39 @@ export function MoyueApp() {
     }
   }
 
-  async function saveActive() {
-    if (!activeTab) return;
-    store.markSaved(await api.saveMarkdown(activeTab.path, activeTab.content));
-    if (store.workspace) store.setGraph(await api.graphFor(store.workspace.root));
+  async function persistTabs(tabs: ReadonlyArray<{ path: string; content: string }>) {
+    store.setAutoSaveState("saving");
+    const results = await Promise.allSettled(
+      tabs.map(async (tab) => store.markSaved(await saveDocument(tab.path, tab.content))),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) {
+      store.setAutoSaveState("error");
+      store.setError(String(failure.reason));
+    }
+    const root = useAppStore.getState().workspace?.root;
+    if (root && results.some((result) => result.status === "fulfilled")) {
+      void api.graphFor(root).then((graph) => {
+        if (useAppStore.getState().workspace?.root === root) store.setGraph(graph);
+      }).catch(() => undefined);
+    }
   }
+
+  async function saveActive() {
+    const tab = selectActiveTab(useAppStore.getState());
+    if (tab && tab.content !== tab.originalContent) await persistTabs([tab]);
+  }
+
+  useEffect(() => {
+    function onSaveShortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void saveActive();
+      }
+    }
+    window.addEventListener("keydown", onSaveShortcut);
+    return () => window.removeEventListener("keydown", onSaveShortcut);
+  }, []);
 
   async function exportActiveHtml() {
     if (!activeTab) return;
@@ -427,9 +465,9 @@ export function MoyueApp() {
         <span>{stats ? `${stats.words} words / ${stats.characters} chars / ${stats.lines} lines` : ""}</span>
         <span>{activeTab ? `${t(locale, "line")} ${activeTab.cursorLine} ${t(locale, "column")} ${activeTab.cursorColumn}` : ""}</span>
         <span>UTF-8</span>
-        <span>{store.autoSaveState === "saving" ? "Saving" : store.autoSaveState === "error" ? "Save failed" : t(locale, "autoSaved")}</span>
+        <span>{store.autoSaveState === "saving" ? t(locale, "saving") : store.autoSaveState === "error" ? t(locale, "saveFailed") : activeTab?.content !== activeTab?.originalContent ? t(locale, "unsaved") : activeTab ? t(locale, "autoSaved") : ""}</span>
         <span>{store.indexStatus === "ready" ? t(locale, "indexReady") : t(locale, "indexing")}</span>
-        <span>{t(locale, "version")} 0.1.0</span>
+        <span>{t(locale, "version")} {APP_VERSION}</span>
       </footer>
 
       {dragActive && (

@@ -18,13 +18,15 @@ import {
   Tags,
   Upload,
   Waypoints,
+  X,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../i18n";
 import { createDocumentSaveQueue, restoreDocumentTabs } from "../services/documentPersistence";
-import { api, chooseMarkdownFile, chooseWorkspaceFolder } from "../services/tauri";
+import { api, chooseDocumentFile, chooseWorkspaceFolder } from "../services/tauri";
+import { extensions, isReadable, openBrowserFile } from "../services/documents";
 import { selectActiveTab, useAppStore, type AppStoreState } from "../stores/appStore";
 import { documentStats } from "../markdown/renderer/markdown";
 import type { FileNode, LinkInfo, RecentFile, SidebarPanel, WorkspaceRecord } from "../types/domain";
@@ -33,6 +35,7 @@ import { FileTree } from "../features/explorer/FileTree";
 import { SearchPanel } from "../features/search/SearchPanel";
 import { EditorPane } from "../features/editor/EditorPane";
 import { PreviewPane } from "../features/reader/PreviewPane";
+import { DocumentPane } from "../features/reader/DocumentPane";
 import { RightPanel } from "../features/properties/RightPanel";
 import { GraphPanel } from "../features/graph/GraphPanel";
 import { SettingsDialog } from "../features/settings/SettingsDialog";
@@ -40,18 +43,25 @@ import { version as APP_VERSION } from "../../package.json";
 
 const saveDocument = createDocumentSaveQueue(api.saveMarkdown);
 
-export function MoyueApp() {
+export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
   const store = useAppStore();
   const activeTab = useAppStore(selectActiveTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
+  const deferredWorkspace = useRef<string | undefined>(undefined);
   const sessionWrites = useRef<Promise<unknown>>(Promise.resolve());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const webFileId = useRef(0);
   const [backlinks, setBacklinks] = useState<LinkInfo[]>([]);
   const locale = store.locale;
+  const editable = desktop && !!activeTab && !activeTab.reader;
+  const mode = editable ? store.mode : "read";
 
   useEffect(() => {
+    if (!desktop) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenDrop: (() => void) | undefined;
@@ -59,16 +69,9 @@ export function MoyueApp() {
     let drainingStartupFiles = false;
     let startupDrainRequested = false;
 
-    listen("moyue-open-file", () => {
-      // The native side queues the path before emitting so this also handles
-      // events that arrive while the WebView is still mounting.
-      if (sessionRestored && !disposed) void consumeStartupFiles();
-    })
-      .then((dispose) => {
-        if (disposed) dispose();
-        else unlisten = dispose;
-      })
-      .catch(() => undefined);
+    const fileListenerReady = listen("moyue-open-file", () => {
+      void consumeStartupFiles();
+    }).catch(() => undefined);
 
     getCurrentWebview()
       .onDragDropEvent((event) => {
@@ -79,7 +82,7 @@ export function MoyueApp() {
         setDragActive(false);
         if (event.payload.type !== "drop") return;
         for (const path of event.payload.paths) {
-          if (isMarkdownPath(path)) {
+          if (isReadable(path)) {
             void openFile(path);
           } else {
             void openWorkspace(path);
@@ -92,7 +95,9 @@ export function MoyueApp() {
       })
       .catch(() => undefined);
 
-    void initialize();
+    void initialize().catch((error) => {
+      if (!disposed) store.setError(String(error));
+    });
 
     return () => {
       disposed = true;
@@ -102,18 +107,27 @@ export function MoyueApp() {
 
     async function initialize() {
       try {
+        // Listen before draining the native queue, including during session restore.
+        const dispose = await fileListenerReady;
+        if (disposed) {
+          dispose?.();
+          return;
+        }
+        unlisten = dispose;
         const session = await api.loadSession().catch(() => undefined);
         if (disposed) return;
         if (session) store.hydrateSession(session);
-        if (session?.workspaceRoot && !useAppStore.getState().workspace) {
-          await openWorkspace(session.workspaceRoot);
-        }
-        if (disposed) return;
         const activePath = await restoreDocumentTabs(session, api.openFile, store.openTab, () => disposed);
         if (disposed) return;
         if (activePath) useAppStore.setState({ activePath });
         sessionRestored = true;
-        await consumeStartupFiles();
+        const openedStartupFile = await consumeStartupFiles();
+        if (disposed) return;
+        if (session?.workspaceRoot && !useAppStore.getState().workspace) {
+          // Opening a file from Finder skips indexing, but keeps the previous library for next launch.
+          if (openedStartupFile) deferredWorkspace.current = session.workspaceRoot;
+          else await openWorkspace(session.workspaceRoot);
+        }
         if (!disposed) void refreshLibraryLists();
       } finally {
         if (!disposed) setSessionReady(true);
@@ -121,6 +135,7 @@ export function MoyueApp() {
     }
 
     async function consumeStartupFiles() {
+      if (disposed || !sessionRestored) return false;
       if (drainingStartupFiles) {
         startupDrainRequested = true;
         return false;
@@ -131,12 +146,15 @@ export function MoyueApp() {
       try {
         do {
           startupDrainRequested = false;
-          const startupPaths = await api.startupFiles().catch(() => []);
+          const startupPaths = await api.startupFiles();
+          if (disposed) return opened;
           for (const path of startupPaths) {
             opened = true;
             await openFile(path);
           }
         } while (startupDrainRequested && !disposed);
+      } catch (error) {
+        if (!disposed) store.setError(String(error));
       } finally {
         drainingStartupFiles = false;
       }
@@ -145,15 +163,20 @@ export function MoyueApp() {
   }, []);
 
   useEffect(() => {
+    document.querySelector(".tab--active")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [store.activePath]);
+
+  useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle("dark", store.theme === "dark");
     root.dataset.theme = store.theme;
   }, [store.theme]);
 
   useEffect(() => {
-    if (!sessionReady) return;
+    if (!desktop || !sessionReady) return;
     const timer = window.setTimeout(() => {
       const session = useAppStore.getState().session();
+      session.workspaceRoot ??= deferredWorkspace.current;
       sessionWrites.current = sessionWrites.current
         .then(() => api.saveSession(session))
         .catch(() => undefined);
@@ -175,35 +198,58 @@ export function MoyueApp() {
   ]);
 
   useEffect(() => {
-    if (!activeTab) return;
+    if (!editable || !activeTab) return;
     api.getBacklinks(activeTab.path).then((data) => setBacklinks(data as LinkInfo[])).catch(() => setBacklinks([]));
   }, [activeTab?.path]);
 
   useEffect(() => {
-    if (!store.workspace) return;
+    if (!desktop || !store.workspace) return;
     api.graphFor(store.workspace.root).then(store.setGraph).catch(() => undefined);
   }, [activeTab?.path, store.workspace?.root, store.tabs.length]);
 
   useEffect(() => {
-    if (!store.tabs.some((tab) => tab.content !== tab.originalContent)) return;
+    if (!desktop || !store.tabs.some((tab) => !tab.reader && tab.content !== tab.originalContent)) return;
     const timer = window.setTimeout(() => {
-      const dirtyTabs = useAppStore.getState().tabs.filter((tab) => tab.content !== tab.originalContent);
+      const dirtyTabs = useAppStore.getState().tabs.filter((tab) => !tab.reader && tab.content !== tab.originalContent);
       if (dirtyTabs.length) void persistTabs(dirtyTabs);
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [store.tabs]);
 
-  const stats = useMemo(() => (activeTab ? documentStats(activeTab.content) : undefined), [activeTab?.content]);
+  const stats = useMemo(() => (activeTab && !activeTab.reader ? documentStats(activeTab.content) : undefined),
+    [activeTab?.content, activeTab?.reader]);
+
+  async function openWebFiles(files: File[]) {
+    store.setError();
+    setOpening(true);
+    for (const file of files) {
+      try {
+        const doc = await openBrowserFile(file);
+        store.openTab({ ...doc, path: `web/${++webFileId.current}/${doc.relativePath}` });
+      } catch (error) {
+        store.setError(String(error));
+      }
+    }
+    setOpening(false);
+  }
 
   async function openFile(path?: string) {
-    const selected = path ?? (await chooseMarkdownFile());
-    if (!selected) return;
+    if (!desktop) {
+      picker.current?.click();
+      return;
+    }
     try {
+      const selected = path ?? (await chooseDocumentFile());
+      if (!selected) return;
+      setOpening(true);
+      store.setError();
       const file = await api.openFile(selected);
       store.openTab(file);
       await refreshLibraryLists();
     } catch (error) {
       store.setError(String(error));
+    } finally {
+      setOpening(false);
     }
   }
 
@@ -284,10 +330,11 @@ export function MoyueApp() {
 
   async function saveActive() {
     const tab = selectActiveTab(useAppStore.getState());
-    if (tab && tab.content !== tab.originalContent) await persistTabs([tab]);
+    if (desktop && tab && !tab.reader && tab.content !== tab.originalContent) await persistTabs([tab]);
   }
 
   useEffect(() => {
+    if (!desktop) return;
     function onSaveShortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s") {
         event.preventDefault();
@@ -299,9 +346,13 @@ export function MoyueApp() {
   }, []);
 
   async function exportActiveHtml() {
-    if (!activeTab) return;
-    const html = document.querySelector(".markdown-body")?.outerHTML ?? activeTab.content;
-    await api.exportHtml(activeTab.path, html);
+    if (!activeTab || !editable) return;
+    try {
+      const html = document.querySelector(".markdown-body")?.outerHTML ?? activeTab.content;
+      await api.exportHtml(activeTab.path, html);
+    } catch (error) {
+      store.setError(String(error));
+    }
   }
 
   const sidebarItems: Array<[SidebarPanel, ReactNode, string]> = [
@@ -315,44 +366,63 @@ export function MoyueApp() {
   ];
 
   return (
-    <div className="app-shell">
+    <div className={desktop ? "app-shell" : "app-shell web-reader"}
+      onDragOver={desktop ? undefined : (event) => { event.preventDefault(); setDragActive(true); }}
+      onDragLeave={desktop ? undefined : (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragActive(false); }}
+      onDrop={desktop ? undefined : (event) => {
+        event.preventDefault();
+        setDragActive(false);
+        void openWebFiles(Array.from(event.dataTransfer.files));
+      }}
+    >
+      {!desktop && <input ref={picker} hidden type="file" multiple
+        accept={extensions.map((ext) => "." + ext).join(",")}
+        onChange={(event) => {
+          void openWebFiles(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />}
       <header className="topbar">
         <div className="brand-mark">墨</div>
         <div className="brand-copy">
           <strong>{t(locale, "appName")}</strong>
-          <span>{store.workspace?.name ?? t(locale, "appSubtitle")}</span>
+          <span>{desktop ? store.workspace?.name ?? t(locale, "appSubtitle") : t(locale, "webReader")}</span>
         </div>
         <nav className="toolbar">
           <TooltipButton label={t(locale, "openFile")} onClick={() => openFile()}>
             <BookOpen size={17} />
           </TooltipButton>
-          <TooltipButton label={t(locale, "importFile")} onClick={() => openFile()}>
-            <Upload size={17} />
-          </TooltipButton>
-          <TooltipButton label={t(locale, "openWorkspace")} onClick={() => openWorkspace()}>
-            <FolderOpen size={17} />
-          </TooltipButton>
-          <TooltipButton label="New file" onClick={() => createNewFile(store.workspace?.root, openFile, refreshWorkspace)}>
-            <FilePlus size={17} />
-          </TooltipButton>
-          <TooltipButton label={t(locale, "save")} onClick={saveActive}>
-            <Save size={17} />
-          </TooltipButton>
-          <TooltipButton active={store.mode === "read"} label={t(locale, "read")} onClick={() => store.setMode("read")}>
-            <BookOpen size={17} />
-          </TooltipButton>
-          <TooltipButton active={store.mode === "edit"} label={t(locale, "edit")} onClick={() => store.setMode("edit")}>
-            <Columns2 size={17} />
-          </TooltipButton>
-          <TooltipButton active={store.mode === "split"} label={t(locale, "split")} onClick={() => store.setMode("split")}>
-            <SplitSquareVertical size={17} />
-          </TooltipButton>
-          <TooltipButton label={t(locale, "exportHtml")} onClick={exportActiveHtml}>
-            <Command size={17} />
-          </TooltipButton>
-          <TooltipButton label={t(locale, "print")} onClick={() => window.print()}>
+          {desktop && <>
+            <TooltipButton label={t(locale, "importFile")} onClick={() => openFile()}>
+              <Upload size={17} />
+            </TooltipButton>
+            <TooltipButton label={t(locale, "openWorkspace")} onClick={() => openWorkspace()}>
+              <FolderOpen size={17} />
+            </TooltipButton>
+            <TooltipButton label="New file" onClick={() => createNewFile(store.workspace?.root, openFile, refreshWorkspace)}>
+              <FilePlus size={17} />
+            </TooltipButton>
+          </>}
+          {editable && <>
+            <TooltipButton label={t(locale, "save")} onClick={saveActive}>
+              <Save size={17} />
+            </TooltipButton>
+            <TooltipButton active={store.mode === "read"} label={t(locale, "read")} onClick={() => store.setMode("read")}>
+              <BookOpen size={17} />
+            </TooltipButton>
+            <TooltipButton active={store.mode === "edit"} label={t(locale, "edit")} onClick={() => store.setMode("edit")}>
+              <Columns2 size={17} />
+            </TooltipButton>
+            <TooltipButton active={store.mode === "split"} label={t(locale, "split")} onClick={() => store.setMode("split")}>
+              <SplitSquareVertical size={17} />
+            </TooltipButton>
+            <TooltipButton label={t(locale, "exportHtml")} onClick={exportActiveHtml}>
+              <Command size={17} />
+            </TooltipButton>
+          </>}
+          {activeTab && (!activeTab.reader || activeTab.reader.kind === "txt") && <TooltipButton label={t(locale, "print")} onClick={() => window.print()}>
             <Printer size={17} />
-          </TooltipButton>
+          </TooltipButton>}
           <TooltipButton label={t(locale, "settings")} onClick={() => setSettingsOpen(true)}>
             <Settings size={17} />
           </TooltipButton>
@@ -360,7 +430,7 @@ export function MoyueApp() {
       </header>
 
       <div className="workspace-grid">
-        <aside className="activity-bar">
+        {desktop && <aside className="activity-bar">
           <TooltipButton label="Toggle left panel" onClick={() => useAppStore.setState({ leftCollapsed: !store.leftCollapsed })}>
             <PanelLeft size={17} />
           </TooltipButton>
@@ -369,9 +439,9 @@ export function MoyueApp() {
               {icon}
             </TooltipButton>
           ))}
-        </aside>
+        </aside>}
 
-        {!store.leftCollapsed && (
+        {desktop && !store.leftCollapsed && (
           <aside className="left-sidebar" style={{ width: store.leftWidth }}>
             <SidebarContent
               activePath={store.activePath}
@@ -396,28 +466,28 @@ export function MoyueApp() {
           {store.tabs.length === 0 ? (
             <WelcomeScreen
               locale={locale}
-              onImportFile={() => openFile()}
               onOpenFile={() => openFile()}
-              onOpenWorkspace={() => openWorkspace()}
+              onOpenWorkspace={desktop ? () => openWorkspace() : undefined}
             />
           ) : (
             <>
               <div className="tab-strip">
                 {store.tabs.map((tab) => (
-                  <button
+                  <div
                     className={tab.path === store.activePath ? "tab tab--active" : "tab"}
                     key={tab.path}
-                    onClick={() => useAppStore.setState({ activePath: tab.path })}
-                    type="button"
                   >
-                    <span>{tab.title}</span>
+                    <button type="button" className="tab-title" title={tab.title}
+                      onClick={() => useAppStore.setState({ activePath: tab.path })}>{tab.title}</button>
                     {tab.content !== tab.originalContent && <i />}
-                  </button>
+                    {(!desktop || tab.reader) && <button className="tab-close" aria-label={`${t(locale, "close")} ${tab.title}`}
+                      onClick={() => store.closeTab(tab.path)} type="button"><X size={14} /></button>}
+                  </div>
                 ))}
               </div>
               {activeTab && (
-                <div className={`document-surface document-surface--${store.mode}`}>
-                  {(store.mode === "edit" || store.mode === "split") && (
+                <div key={activeTab.path} className={`document-surface document-surface--${mode}`}>
+                  {(mode === "edit" || mode === "split") && (
                     <EditorPane
                       lineNumbersEnabled
                       onChange={store.updateActiveContent}
@@ -426,7 +496,9 @@ export function MoyueApp() {
                       tab={activeTab}
                     />
                   )}
-                  {(store.mode === "read" || store.mode === "split") && (
+                  {activeTab.reader ? (
+                    <DocumentPane key={activeTab.modified} tab={activeTab} reader={activeTab.reader} />
+                  ) : (mode === "read" || mode === "split") && (
                     <PreviewPane
                       fontSize={store.fontSize}
                       readingWidth={store.readingWidth}
@@ -440,7 +512,7 @@ export function MoyueApp() {
           )}
         </main>
 
-        {!store.rightCollapsed && (
+        {desktop && !store.rightCollapsed && (
           <aside className="right-sidebar" style={{ width: store.rightWidth }}>
             {store.sidebarPanel === "graph" ? (
               <GraphPanel currentPath={store.activePath} graph={store.graph} onOpen={openFile} />
@@ -450,26 +522,27 @@ export function MoyueApp() {
           </aside>
         )}
 
-        <TooltipButton
+        {desktop && <TooltipButton
           className="right-toggle"
           label="Toggle right panel"
           onClick={() => useAppStore.setState({ rightCollapsed: !store.rightCollapsed })}
         >
           <PanelRight size={17} />
-        </TooltipButton>
+        </TooltipButton>}
       </div>
 
       <footer className="statusbar">
         <span>{store.workspace?.name ?? t(locale, "localOnly")}</span>
         <span>{activeTab?.relativePath ?? t(locale, "noFile")}</span>
         <span>{stats ? `${stats.words} words / ${stats.characters} chars / ${stats.lines} lines` : ""}</span>
-        <span>{activeTab ? `${t(locale, "line")} ${activeTab.cursorLine} ${t(locale, "column")} ${activeTab.cursorColumn}` : ""}</span>
-        <span>UTF-8</span>
-        <span>{store.autoSaveState === "saving" ? t(locale, "saving") : store.autoSaveState === "error" ? t(locale, "saveFailed") : activeTab?.content !== activeTab?.originalContent ? t(locale, "unsaved") : activeTab ? t(locale, "autoSaved") : ""}</span>
-        <span>{store.indexStatus === "ready" ? t(locale, "indexReady") : t(locale, "indexing")}</span>
+        {activeTab && editable && <span>{t(locale, "line")} {activeTab.cursorLine} {t(locale, "column")} {activeTab.cursorColumn}</span>}
+        {activeTab?.encoding && <span>{activeTab.encoding}</span>}
+        {activeTab && <span>{!editable ? t(locale, "readOnly") : store.autoSaveState === "saving" ? t(locale, "saving") : store.autoSaveState === "error" ? t(locale, "saveFailed") : activeTab.content !== activeTab.originalContent ? t(locale, "unsaved") : t(locale, "autoSaved")}</span>}
+        {store.workspace && <span>{store.indexStatus === "ready" ? t(locale, "indexReady") : t(locale, "indexing")}</span>}
         <span>{t(locale, "version")} {APP_VERSION}</span>
       </footer>
 
+      {opening && <div role="status" className="opening-message">{t(locale, "opening")}</div>}
       {dragActive && (
         <div className="drop-overlay">
           <div>
@@ -481,9 +554,9 @@ export function MoyueApp() {
 
       {store.error && (
         <div className="error-toast">
-          <strong>Problem</strong>
+          <strong>{t(locale, "appName")}</strong>
           <p>{store.error}</p>
-          <button onClick={() => store.setError(undefined)} type="button">Dismiss</button>
+          <button onClick={() => store.setError(undefined)} type="button">{t(locale, "close")}</button>
         </div>
       )}
 
@@ -702,34 +775,29 @@ function FileTextIcon() {
 
 function WelcomeScreen({
   locale,
-  onImportFile,
   onOpenFile,
   onOpenWorkspace,
 }: {
   locale: AppStoreState["locale"];
-  onImportFile(): void;
   onOpenFile(): void;
-  onOpenWorkspace(): void;
+  onOpenWorkspace?(): void;
 }) {
   return (
     <section className="welcome">
       <div className="welcome-mark">墨</div>
       <h1>{t(locale, "appName")}</h1>
-      <p>{t(locale, "noWorkspace")}</p>
+      <p>{t(locale, onOpenWorkspace ? "noWorkspace" : "openHint")}</p>
       <div className="welcome-actions">
         <button onClick={onOpenFile} type="button">
           <BookOpen size={18} />
           {t(locale, "openFile")}
         </button>
-        <button onClick={onImportFile} type="button">
-          <Upload size={18} />
-          {t(locale, "importFile")}
-        </button>
-        <button onClick={onOpenWorkspace} type="button">
+        {onOpenWorkspace && <button onClick={onOpenWorkspace} type="button">
           <FolderOpen size={18} />
           {t(locale, "openWorkspace")}
-        </button>
+        </button>}
       </div>
+      <div className="supported-formats">Markdown · EPUB · PDF · TXT · DOCX · CSV · XMind · HTML</div>
       <small>{t(locale, "privacy")}</small>
     </section>
   );
@@ -757,8 +825,4 @@ function countFiles(nodes: FileNode[]): number {
 
 function isFavoritePath(nodes: FileNode[], path: string): boolean {
   return nodes.some((node) => node.path === path ? node.favorite : isFavoritePath(node.children, path));
-}
-
-function isMarkdownPath(path: string) {
-  return /\.(md|markdown)$/i.test(path);
 }

@@ -1,0 +1,196 @@
+.reader-properties {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+
+.reader-properties dd {
+  text-align: right;
+  color: var(--ink);
+}
+
+.plain-reader,
+.mind-tree {
+  margin: 0 auto;
+  padding: clamp(18px, 5vw, 56px);
+  overflow-wrap: anywhere;
+  line-height: 1.85;
+}
+
+.plain-reader,
+.topic-leaf,
+.mind-tree summary {
+  white-space: pre-wrap;
+}
+
+.paged-reader {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.page-frame,
+.reader-scroll {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  overflow: auto;
+}
+
+.reader-tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-tools input,
+.reader-tools select {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  min-height: 30px;
+  background: var(--bg);
+  padding: 0 6px;
+  color: var(--ink);
+}
+
+.reader-tools input {
+  width: 62px;
+  text-align: center;
+}
+
+.reader-tools select {
+  width: min(340px, 52%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reader-tools button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.pdf-page {
+  max-width: none;
+  margin: 16px auto;
+  box-shadow: var(--shadow);
+  background: white;
+}
+
+.reader-message {
+  padding: 3em 1em;
+  text-align: center;
+}
+
+.opening-message {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  z-index: 20;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 13px;
+  padding: 8px 16px;
+  border-radius: 6px;
+}
+
+.csv-table {
+  min-width: 100%;
+  background: var(--surface);
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.csv-table td,
+.csv-table th {
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 8px 14px;
+}
+
+.csv-table th {
+  position: sticky;
+  left: 0;
+  color: var(--muted);
+  background: var(--surface-2);
+  font-size: 12px;
+  width: 1%;
+  text-align: right;
+}
+
+.csv-table td {
+  min-width: 7em;
+  max-width: 30em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.csv-table tr:hover {
+  background: var(--bg);
+}
+
+.mind-tree summary,
+.topic-leaf {
+  padding: 6px 12px;
+}
+
+.mind-tree summary {
+  list-style: revert;
+  list-style-position: inside;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.mind-tree > details > summary,
+.mind-tree > .topic-leaf {
+  display: list-item;
+  width: fit-content;
+  background: var(--accent);
+  color: var(--surface);
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 1.2em;
+}
+
+.mind-tree > .topic-leaf { list-style: none; }
+
+.topic-children {
+  margin: 6px 0 6px 16px;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+}
+
+.topic-children > * {
+  position: relative;
+}
+
+.topic-children > *::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 1.3em;
+  width: 16px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 620px) {
+  .reader-tools { gap: 3px; }
+  .reader-tools .icon-button { width: 28px; }
+  .reader-tools input { width: 54px; }
+  .statusbar { gap: 10px; }
+  .statusbar span { flex-shrink: 0; }
+  .statusbar span:nth-child(2) { min-width: 60px; flex-shrink: 1; text-overflow: ellipsis; overflow: hidden; }
+  .statusbar span:nth-child(3), .statusbar span:last-child { display: none; }
+  .topic-children { margin-left: 6px; }
+}

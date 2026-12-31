@@ -14,7 +14,7 @@ vi.mock("../../src/services/tauri", () => ({
     listWorkspaces: vi.fn(async () => []),
     recentFiles: vi.fn(async () => []),
   },
-  chooseMarkdownFile: vi.fn(),
+  chooseDocumentFile: vi.fn(),
   chooseWorkspaceFolder: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
@@ -56,6 +56,28 @@ describe("Moyue desktop session", () => {
     act(() => useAppStore.getState().updateActiveContent("shortcut edit"));
     await act(async () => { fireEvent.keyDown(window, { key: "s", metaKey: true }); });
     expect(mocks.saveMarkdown).toHaveBeenCalledWith("/B.md", "shortcut edit");
+  });
+
+  it("keeps the previous library and saves Markdown edits while reading a Finder document", async () => {
+    mocks.loadSession.mockResolvedValueOnce({ workspaceRoot: "/vault", openTabs: ["/vault/A.md"], mode: "edit" });
+    mocks.startupFiles.mockResolvedValueOnce(["/notes.txt"]);
+    mocks.openFile.mockImplementation(async (path: string) =>
+      path.endsWith(".txt") ? { ...file(path), reader: { kind: "txt" } } : file(path),
+    );
+    await act(async () => { render(<MoyueApp />); });
+    expect(useAppStore.getState().activePath).toBe("/notes.txt");
+    fireEvent.click(screen.getByRole("button", { name: "A.md" }));
+    act(() => useAppStore.getState().updateActiveContent("edited"));
+    fireEvent.click(screen.getByRole("button", { name: "notes.txt" }));
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+      await vi.advanceTimersByTimeAsync(1300);
+    });
+    expect(mocks.saveMarkdown).toHaveBeenCalledTimes(1);
+    expect(mocks.saveMarkdown).toHaveBeenCalledWith("/vault/A.md", "edited");
+    expect(mocks.saveSession).toHaveBeenLastCalledWith(expect.objectContaining({
+      workspaceRoot: "/vault", activePath: "/notes.txt", openTabs: ["/vault/A.md", "/notes.txt"],
+    }));
   });
 
   it("gives a file opened from Finder priority over the restored active tab", async () => {

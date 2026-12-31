@@ -1,5 +1,6 @@
 mod commands;
 mod database;
+mod file_open;
 mod filesystem;
 mod indexer;
 mod security;
@@ -7,25 +8,19 @@ mod state;
 
 use commands::*;
 use std::path::PathBuf;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let initial_files = collect_startup_markdown_files();
+    let initial_files = std::env::args_os().skip(1).map(PathBuf::from);
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            for argument in argv.into_iter().skip(1) {
+        // macOS can deliver Opened before setup runs on the Ready event.
+        .manage(file_open::PendingFileOpens::new(initial_files))
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            file_open::receive(app, argv.into_iter().skip(1).map(|argument| {
                 let path = PathBuf::from(argument);
-                if is_markdown_path(&path) {
-                    let path = path.to_string_lossy().to_string();
-                    if let Some(state) = app.try_state::<state::AppState>() {
-                        if let Ok(mut files) = state.startup_files.lock() {
-                            files.push(path.clone());
-                        }
-                    }
-                    let _ = app.emit("moyue-open-file", path);
-                }
-            }
+                if path.is_absolute() { path } else { PathBuf::from(&cwd).join(path) }
+            }));
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -33,13 +28,14 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::new().build())
-        .setup(move |app| {
-            let app_state = state::AppState::new(app.handle(), initial_files.clone())?;
+        .setup(|app| {
+            let app_state = state::AppState::new(app.handle())?;
             app.manage(app_state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             open_file,
+            open_document,
             read_markdown,
             save_markdown,
             open_workspace,
@@ -65,33 +61,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
         if let tauri::RunEvent::Opened { urls } = event {
-            for path in urls.into_iter().filter_map(|url| url.to_file_path().ok()) {
-                if is_markdown_path(&path) {
-                    let path = path.to_string_lossy().to_string();
-                    if let Some(state) = app_handle.try_state::<state::AppState>() {
-                        if let Ok(mut files) = state.startup_files.lock() {
-                            files.push(path.clone());
-                        }
-                    }
-                    let _ = app_handle.emit("moyue-open-file", path);
-                }
-            }
+            file_open::receive(app_handle, urls.into_iter().filter_map(|url| url.to_file_path().ok()));
         }
     });
-}
-
-fn collect_startup_markdown_files() -> Vec<String> {
-    std::env::args_os()
-        .skip(1)
-        .map(PathBuf::from)
-        .filter(|path| is_markdown_path(path))
-        .map(|path| path.to_string_lossy().to_string())
-        .collect()
-}
-
-fn is_markdown_path(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|value| value.to_str())
-        .map(|extension| matches!(extension.to_ascii_lowercase().as_str(), "md" | "markdown"))
-        .unwrap_or(false)
 }

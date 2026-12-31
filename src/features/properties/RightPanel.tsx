@@ -1,6 +1,7 @@
 import { extractMetadata, documentStats } from "../../markdown/renderer/markdown";
 import type { LinkInfo } from "../../types/domain";
-import type { OpenTab } from "../../stores/appStore";
+import { useAppStore, type OpenTab } from "../../stores/appStore";
+import { t } from "../../i18n";
 
 interface Props {
   tab?: OpenTab;
@@ -10,7 +11,26 @@ interface Props {
 }
 
 export function RightPanel({ tab, backlinks, emptyText, onOpen }: Props) {
+  const locale = useAppStore((state) => state.locale);
   if (!tab) return <aside className="right-panel-empty">{emptyText}</aside>;
+  if (tab.reader) {
+    return <aside className="right-panel-content reader-properties">
+      <section>
+        <h3>{t(locale, "properties")}</h3>
+        <strong>{tab.title}</strong>
+      </section>
+      <dl className="property-list">
+        <dt>{t(locale, "format")}</dt>
+        <dd>{tab.reader.kind.toUpperCase()} · {t(locale, "readOnly")}</dd>
+        <dt>{t(locale, "size")}</dt>
+        <dd>{tab.size.toLocaleString(locale)} B</dd>
+        {tab.encoding && <><dt>{t(locale, "encoding")}</dt><dd>{tab.encoding}</dd></>}
+        {tab.reader.kind === "epub" && <><dt>{t(locale, "chapter")}</dt><dd>{tab.reader.chapters.length}</dd></>}
+        {tab.reader.kind === "csv" && <><dt>{t(locale, "rows")}</dt><dd>{tab.reader.rows.length}</dd></>}
+        {tab.reader.kind === "xmind" && <><dt>{t(locale, "sheet")}</dt><dd>{tab.reader.sheets.length}</dd></>}
+      </dl>
+    </aside>;
+  }
   const metadata = extractMetadata(tab.content);
   const stats = documentStats(tab.content);
   return (

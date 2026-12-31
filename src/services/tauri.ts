@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { extensions, isMarkdown, parseDocument } from "./documents";
 import {
   FileContent,
   GraphData,
@@ -12,11 +13,11 @@ import {
 
 export const isTauri = () => Boolean(window.__TAURI_INTERNALS__);
 
-export async function chooseMarkdownFile() {
+export async function chooseDocumentFile() {
   const selected = await open({
     multiple: false,
     directory: false,
-    filters: [{ name: "Markdown", extensions: ["md", "markdown"] }],
+    filters: [{ name: "墨阅 · Documents", extensions }],
   });
   return typeof selected === "string" ? selected : undefined;
 }
@@ -28,6 +29,9 @@ export async function chooseWorkspaceFolder() {
 
 export const api = {
   openFile(path: string) {
+    if (!isMarkdown(path)) {
+      return invoke<ArrayBuffer>("open_document", { path }).then((data) => parseDocument(path, data));
+    }
     return invoke<FileContent>("open_file", { path });
   },
   readMarkdown(path: string) {

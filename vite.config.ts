@@ -1,12 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST || "127.0.0.1";
 
 // https://vite.dev/config/
-export default defineConfig(async () => ({
-  plugins: [react()],
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), mode === "web" && viteSingleFile()],
+  build: { outDir: mode === "web" ? "dist-web" : "dist", copyPublicDir: false },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

@@ -1,13 +1,47 @@
-# 墨阅 Markdown Reader
+# 墨阅 Moyue Reader
 
-墨阅是一款本地优先的 Markdown 桌面应用，使用 Tauri 2、Rust、React、TypeScript、Vite、Zustand、Tailwind CSS、Radix UI 和 CodeMirror 6 构建。第一版聚焦高质量阅读，同时提供知识库文件树、源码编辑、自动保存、全文搜索、标签、反向链接、关系图谱、会话恢复、HTML 导出和打印。
+墨阅 0.2.0 提供桌面应用和可离线使用的单文件网页版。两端共用文档阅读器，文件在本机处理。桌面版保留 Markdown 编辑、自动保存、知识库和 HTML 导出。
 
-## 安装与日常使用
+## 下载安装
 
-从 [GitHub Releases](https://github.com/Austinliu1014/moyue-markdown-reader/releases/latest) 下载 Apple Silicon Mac 安装包。其他平台可参考下方源码构建说明。
+从 [GitHub Releases](https://github.com/Austinliu1014/moyue-markdown-reader/releases/latest) 下载所需版本。发行页同时提供 SHA-256 校验文件。
+
+- **Apple 芯片 Mac**　打开 `Moyue_0.2.0_macOS_arm64.dmg`，把墨阅拖入「应用程序」。升级前请先保存文件并退出旧版。此安装包使用本地临时签名，未通过 Apple 公证。
+- **离线网页版**　下载 `Moyue_0.2.0_web.html`，用浏览器直接打开。无需安装或启动本地服务。
+- 其他平台可参考下方源码构建说明。
+
+## 打开文档
+
+桌面版可选择文件、拖入窗口、从知识库文件树或最近记录中打开，也可以在 Finder 中选「打开方式 → 墨阅」。新增类型以可选阅读器身份注册。知识库的正文索引、标签、反向链接和图谱仍以 Markdown 为范围。为保护本地网页，导出同名 HTML 遇到现有文件时会停止并提示。
+
+网页版可以选择多个本地文件或拖入网页，点击标签切换文档。网页版提供只读预览、字体大小、阅读宽度和主题设置，关闭或刷新后需重新选择文件。桌面端的文件夹授权、知识库、写入与自动保存仅在桌面版提供。
+
+| 格式 | 阅读方式 |
+| --- | --- |
+| Markdown（.md、.markdown） | 桌面端可编辑和分屏，网页版只读 |
+| EPUB | 按书脊顺序切换章节，显示正文和常见内嵌图片 |
+| PDF | 按页显示、页码跳转、缩放，内置字符映射和解码资源 |
+| TXT | 保留原有换行与标记，按纯文本显示 |
+| DOCX | 显示正文、标题、列表、表格和常见内嵌图片，复杂版式会重排 |
+| CSV | 表格阅读，每页 100 行，支持引号、字段内换行和常见分隔符 |
+| XMind | 读取新旧两种文件内的 JSON 或 XML，按可折叠主题树显示，支持切换画布，不还原原图布局 |
+| HTML（.html、.htm） | 隔离显示静态内容和内嵌样式，禁用脚本、表单提交和外部资源。相邻文件夹中的图片与样式表不会自动读入 |
+
+新增格式和浏览器选取的文件限制为单个 128 MiB。压缩文档按目录声明的展开大小限制为 256 MiB、最多 10,000 项。TXT、CSV、HTML 可读取 UTF-8、带 BOM 的 UTF-16 和常见 GBK/GB18030 文本。暂不支持加密或受 DRM 保护的内容。PDF 浏览器端可能退回主线程渲染，复杂页面会需要更多时间。文件较多时可关闭不需要的只读标签，释放文档数据。
+
+## 构建离线网页版
+
+```bash
+npm ci
+npm run build:web
+```
+
+构建生成 `dist-web/index.html`，可单独复制、重命名或直接用浏览器打开，无需本地服务。开发时运行 `npm run dev`，在浏览器访问 Vite 输出的地址。
+
+## 桌面版日常使用
 
 - 打开一个 Markdown 文件，或选择一个文件夹作为本地知识库。
-- 编辑后可以直接切换标签；墨阅会自动保存仍打开的文档，也可以用 `Cmd+S`（macOS）或 `Ctrl+S`（Windows/Linux）立即保存当前文档。
+- 编辑后可以直接切换标签。墨阅会自动保存仍打开的 Markdown 文档，也可以用 `Cmd+S`（macOS）或 `Ctrl+S`（Windows/Linux）立即保存当前文档。
 - 重新打开墨阅时会尝试恢复上一次的标签和活动文件。已移动或删除的文件会跳过。
 
 ## 功能截图位置
@@ -86,7 +120,7 @@ Windows 构建使用同一命令：
 npm run tauri build
 ```
 
-配置中已包含 Markdown 文件关联、安装包目标和 WebView2 下载引导。
+配置中已包含文档文件关联、安装包目标和 WebView2 下载引导。
 
 ## Markdown 兼容范围
 
@@ -136,11 +170,11 @@ npm run tauri build
 
 1. `npm test`
 2. `npm run typecheck`
-3. `npm run build`
+3. `npm run build` 和 `npm run build:web`
 4. `cd src-tauri && cargo test`
 5. `npm run tauri build`
 6. 使用平台证书签名并发布。
 
 ## 许可证说明
 
-项目代码默认采用 MIT 许可证。第三方依赖许可证请通过包管理器生成 `THIRD_PARTY_LICENSES.md` 后随安装包发布。
+项目代码采用 [MIT 许可证](LICENSE)。[第三方许可说明](THIRD_PARTY_LICENSES.md)列出了安装包和网页版依赖的许可文件位置。

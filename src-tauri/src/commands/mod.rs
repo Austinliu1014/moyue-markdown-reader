@@ -1,5 +1,6 @@
 use crate::database::{self, GraphData, LinkInfo, RecentFile, SearchResult, TagInfo, WorkspaceRecord};
 use crate::filesystem::{self, FileContent, FileNode};
+use crate::file_open::PendingFileOpens;
 use crate::indexer::{self, WorkspaceSummary};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,15 @@ pub fn open_file(path: String, state: State<AppState>) -> Result<FileContent, St
 }
 
 #[tauri::command]
+pub async fn open_document(path: String, state: State<'_, AppState>) -> Result<tauri::ipc::Response, String> {
+    let path = state.security.lock().map_err(to_string)?.authorize_file(path).map_err(to_string)?;
+    let bytes = filesystem::read_document(&path).map_err(to_string)?;
+    let conn = state.db.lock().map_err(to_string)?;
+    let _ = database::remember_recent(&conn, &path.to_string_lossy());
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
 pub fn read_markdown(path: String, state: State<AppState>) -> Result<FileContent, String> {
     let path = state
         .security
@@ -53,6 +63,7 @@ pub fn save_markdown(path: String, content: String, state: State<AppState>) -> R
         .map_err(to_string)?
         .assert_allowed_for_write(&path)
         .map_err(to_string)?;
+    filesystem::require_markdown(&path).map_err(to_string)?;
     filesystem::safe_write(&path, &content).map_err(to_string)?;
     let root = path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"));
     let file = filesystem::read_markdown_file(&path, Some(&root)).map_err(to_string)?;
@@ -183,7 +194,11 @@ pub fn export_html(path: String, html: String, state: State<AppState>) -> Result
         .map_err(to_string)?
         .assert_allowed_existing(path)
         .map_err(to_string)?;
+    filesystem::require_markdown(&source).map_err(to_string)?;
     let target = source.with_extension("html");
+    if target.exists() {
+        return Err(format!("已存在同名 HTML，未覆盖原文件 {}", target.display()));
+    }
     let document = format!(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Moyue Export</title><style>body{{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.7;max-width:860px;margin:48px auto;padding:0 24px}}table{{border-collapse:collapse;max-width:100%;overflow:auto}}td,th{{border:1px solid #ddd;padding:6px 8px}}pre{{overflow:auto;background:#f6f4ef;padding:12px}}</style></head><body>{}</body></html>",
         html
@@ -231,11 +246,8 @@ pub fn graph_for(root: String, current_path: Option<String>, state: State<AppSta
 }
 
 #[tauri::command]
-pub fn startup_files(state: State<AppState>) -> Result<Vec<String>, String> {
-    let mut files = state.startup_files.lock().map_err(to_string)?;
-    let result = files.clone();
-    files.clear();
-    Ok(result)
+pub fn startup_files(state: State<PendingFileOpens>) -> Result<Vec<String>, String> {
+    state.take()
 }
 
 fn workspace_data(root: &Path, state: &State<AppState>) -> Result<WorkspaceData, String> {

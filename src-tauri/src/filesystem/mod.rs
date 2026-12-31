@@ -2,6 +2,7 @@ use crate::database::FavoriteLookup;
 use anyhow::{bail, Context};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use uuid::Uuid;
@@ -51,6 +52,30 @@ pub fn read_markdown_file(path: &Path, root: Option<&Path>) -> anyhow::Result<Fi
     })
 }
 
+pub fn read_document(path: &Path) -> anyhow::Result<Vec<u8>> {
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    if !is_readable(path) || is_markdown(path) || !path.is_file() {
+        bail!("Unsupported document: {}", path.display());
+    }
+    let file = fs::File::open(path)?;
+    if file.metadata()?.len() > LIMIT {
+        bail!("文件超过 128 MiB 阅读上限");
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > LIMIT {
+        bail!("文件超过 128 MiB 阅读上限");
+    }
+    Ok(bytes)
+}
+
+pub fn require_markdown(path: &Path) -> anyhow::Result<()> {
+    if !is_markdown(path) {
+        bail!("Only Markdown documents can be edited or exported");
+    }
+    Ok(())
+}
+
 pub fn safe_write(path: &Path, content: &str) -> anyhow::Result<()> {
     let parent = path.parent().context("Cannot resolve target parent")?;
     fs::create_dir_all(parent)?;
@@ -65,6 +90,7 @@ pub fn safe_write(path: &Path, content: &str) -> anyhow::Result<()> {
 
 pub fn create_markdown(root: &Path, relative_path: &str, content: &str) -> anyhow::Result<PathBuf> {
     let path = normalize_inside(root, relative_path)?;
+    require_markdown(&path)?;
     if path.exists() {
         bail!("File already exists: {}", path.display());
     }
@@ -114,13 +140,20 @@ pub fn is_markdown(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+pub fn is_readable(path: &Path) -> bool {
+    is_markdown(path) || path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| {
+        matches!(ext.to_ascii_lowercase().as_str(),
+            "txt" | "csv" | "html" | "htm" | "pdf" | "epub" | "docx" | "xmind")
+    })
+}
+
 pub fn is_attachment(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .map(|extension| {
             matches!(
                 extension.to_ascii_lowercase().as_str(),
-                "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "pdf" | "mp3" | "wav" | "mp4" | "mov"
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "mp3" | "wav" | "mp4" | "mov"
             )
         })
         .unwrap_or(false)
@@ -144,7 +177,7 @@ fn read_dir_nodes(root: &Path, dir: &Path, favorites: &FavoriteLookup) -> anyhow
         }
         let metadata = entry.metadata()?;
         let is_dir = metadata.is_dir();
-        let include = is_dir || is_markdown(&path) || is_attachment(&path);
+        let include = is_dir || is_readable(&path) || is_attachment(&path);
         if !include {
             continue;
         }
@@ -206,4 +239,34 @@ fn normalize_inside(root: &Path, relative_path: &str) -> anyhow::Result<PathBuf>
         path.push(segment);
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn documents_are_listed_but_never_decoded_or_written_as_markdown() {
+        let dir = std::env::temp_dir().join(format!("moyue-open-{}", Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let bytes = [0xff, 0x00, 0x61];
+        for ext in ["txt", "CSV", "html", "HTM", "epub", "docx", "pdf", "xmind"] {
+            let name = format!("墨阅 测试.{ext}");
+            let path = dir.join(&name);
+            assert!(create_markdown(&dir, &name, "no").is_err());
+            fs::write(&path, bytes).unwrap();
+            assert!(require_markdown(&path).is_err());
+            assert_eq!(read_document(&path).unwrap(), bytes);
+        }
+        let md = create_markdown(&dir, "Note.md", "# Test").unwrap();
+        assert!(read_document(&md).is_err());
+        fs::write(dir.join("unknown.bin"), bytes).unwrap();
+        assert!(read_document(&dir.join("unknown.bin")).is_err());
+        assert_eq!(scan_tree(&dir, &FavoriteLookup::new()).unwrap().len(), 9);
+        assert_eq!(collect_indexable_files(&dir), [md]);
+        let large = dir.join("large.pdf");
+        fs::File::create(&large).unwrap().set_len(128 * 1024 * 1024 + 1).unwrap();
+        assert!(read_document(&large).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

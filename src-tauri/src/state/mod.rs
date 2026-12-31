@@ -9,12 +9,11 @@ use tauri::{AppHandle, Manager};
 pub struct AppState {
     pub db: Mutex<Connection>,
     pub security: Mutex<SecurityState>,
-    pub startup_files: Mutex<Vec<String>>,
     pub config_dir: PathBuf,
 }
 
 impl AppState {
-    pub fn new(app: &AppHandle, startup_files: Vec<String>) -> anyhow::Result<Self> {
+    pub fn new(app: &AppHandle) -> anyhow::Result<Self> {
         let config_dir = app
             .path()
             .app_data_dir()
@@ -29,7 +28,6 @@ impl AppState {
         Ok(Self {
             db: Mutex::new(conn),
             security: Mutex::new(SecurityState::default()),
-            startup_files: Mutex::new(startup_files),
             config_dir,
         })
     }

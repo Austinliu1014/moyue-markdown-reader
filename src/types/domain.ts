@@ -56,7 +56,21 @@ export interface WorkspaceData {
   graph: GraphData;
 }
 
+export interface Topic {
+  title: string;
+  children: Topic[];
+}
+
+export type ReaderDocument =
+  | { kind: "txt" }
+  | { kind: "csv"; rows: string[][] }
+  | { kind: "pdf"; bytes: Uint8Array }
+  | { kind: "html" | "docx"; html: string }
+  | { kind: "epub"; chapters: { title: string; html: string }[] }
+  | { kind: "xmind"; sheets: Topic[] };
+
 export interface FileContent {
+  reader?: ReaderDocument;
   path: string;
   relativePath: string;
   content: string;

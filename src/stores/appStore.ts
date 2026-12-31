@@ -16,6 +16,9 @@ import type {
 import { detectLocale } from "../i18n";
 
 export interface OpenTab {
+  reader?: FileContent["reader"];
+  size: number;
+  encoding: string;
   path: string;
   relativePath: string;
   title: string;
@@ -103,21 +106,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   openTab: (file) =>
     set((state) => {
       const existing = state.tabs.find((tab) => tab.path === file.path);
-      const title = file.relativePath.split("/").pop() ?? file.relativePath;
-      const nextTab: OpenTab = existing
-        ? existing.content !== existing.originalContent
-          ? existing
-          : { ...existing, content: file.content, originalContent: file.content, modified: file.modified }
-        : {
-            path: file.path,
-            relativePath: file.relativePath,
-            title,
-            content: file.content,
-            originalContent: file.content,
-            modified: file.modified,
-            cursorLine: 1,
-            cursorColumn: 1,
-          };
+      if (existing && existing.content !== existing.originalContent) return { activePath: existing.path };
+      const title = file.relativePath.split(/[\\/]/).pop() ?? file.relativePath;
+      const nextTab: OpenTab = {
+        ...file,
+        title,
+        originalContent: file.content,
+        cursorLine: existing?.cursorLine ?? 1,
+        cursorColumn: existing?.cursorColumn ?? 1,
+      };
       return {
         tabs: existing
           ? state.tabs.map((tab) => (tab.path === file.path ? nextTab : tab))
@@ -133,7 +130,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }),
   updateActiveContent: (content) =>
     set((state) => ({
-      tabs: state.tabs.map((tab) => (tab.path === state.activePath ? { ...tab, content } : tab)),
+      tabs: state.tabs.map((tab) => (tab.path === state.activePath && !tab.reader ? { ...tab, content } : tab)),
     })),
   markSaved: (file) =>
     set((state) => ({

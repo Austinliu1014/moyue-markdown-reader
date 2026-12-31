@@ -228,6 +228,7 @@ select {
 
 .main-area {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   flex: 1;
   min-width: 0;
@@ -255,6 +256,25 @@ select {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+}
+
+.tab-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13px;
+  height: 100%;
+}
+
+.tab-close {
+  padding: 4px;
+  border-radius: 4px;
+}
+
+.tab-close:hover {
+  background: var(--surface-2);
 }
 
 .tab--active {
@@ -756,12 +776,14 @@ select {
 }
 
 .welcome {
+  grid-row: 1 / -1;
+  overflow: auto;
   display: grid;
   place-items: center;
   align-content: center;
   gap: 18px;
   min-height: 100%;
-  padding: 48px;
+  padding: clamp(16px, 4vw, 48px);
   text-align: center;
 }
 
@@ -776,6 +798,9 @@ select {
 .welcome h1 {
   margin: 0;
   font-size: 42px;
+  line-height: 1.2;
+  font-family: "Songti SC", "Noto Serif CJK SC", serif;
+  font-weight: 700;
 }
 
 .welcome p {
@@ -803,6 +828,58 @@ select {
   color: var(--ink);
   cursor: pointer;
 }
+
+.welcome-actions button:first-child {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface);
+}
+
+.welcome-actions button:hover {
+  box-shadow: 0 3px 10px #0002;
+}
+
+.supported-formats {
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 2;
+  color: var(--muted);
+}
+
+.welcome small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.web-reader {
+  height: 100dvh;
+}
+
+.web-reader .brand-copy {
+  min-width: 0;
+}
+
+.web-reader .tab--active {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.web-reader .markdown-body {
+  padding: clamp(18px, 5vw, 54px);
+  overflow-wrap: anywhere;
+}
+
+.web-reader .markdown-body :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  margin: 1.4em 0 0.6em;
+}
+
+.web-reader .markdown-body h1 { font-size: 2em; }
+.web-reader .markdown-body h2 { font-size: 1.5em; }
+.web-reader .markdown-body h3 { font-size: 1.2em; }
+.web-reader .markdown-body p { margin: 1em 0; }
+.web-reader .markdown-body ul { list-style: disc; padding-left: 1.5em; }
+.web-reader .markdown-body ol { list-style: decimal; padding-left: 1.5em; }
+.web-reader .markdown-body > :first-child { margin-top: 0; }
 
 .statusbar {
   gap: 16px;
@@ -934,6 +1011,7 @@ select {
 }
 
 .drop-overlay {
+  pointer-events: none;
   position: fixed;
   inset: 0;
   z-index: 90;

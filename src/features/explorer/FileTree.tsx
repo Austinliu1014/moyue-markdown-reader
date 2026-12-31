@@ -2,6 +2,7 @@ import { ChevronRight, FileText, Folder, FolderOpen, Image, Paperclip, Star } fr
 import { useState } from "react";
 import { clsx } from "clsx";
 import type { FileNode } from "../../types/domain";
+import { isReadable } from "../../services/documents";
 
 interface Props {
   nodes: FileNode[];
@@ -35,12 +36,11 @@ interface TreeNodeProps {
 
 function TreeNode({ node, activePath, onOpen, onFavorite }: TreeNodeProps) {
   const [expanded, setExpanded] = useState(true);
-  const isMarkdown = /\.(md|markdown)$/i.test(node.name);
   const icon = node.isDir ? (
     expanded ? <FolderOpen size={16} /> : <Folder size={16} />
   ) : /\.(png|jpe?g|gif|webp|svg)$/i.test(node.name) ? (
     <Image size={16} />
-  ) : isMarkdown ? (
+  ) : isReadable(node.name) ? (
     <FileText size={16} />
   ) : (
     <Paperclip size={16} />

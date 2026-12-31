@@ -10,15 +10,16 @@ pub struct SecurityState {
 impl SecurityState {
     pub fn authorize_root(&mut self, path: impl AsRef<Path>) -> anyhow::Result<PathBuf> {
         let canonical = canonical_existing(path.as_ref())?;
+        if !canonical.is_dir() {
+            bail!("不支持该文件格式 · {}", canonical.display());
+        }
         self.roots.insert(canonical.clone());
         Ok(canonical)
     }
 
     pub fn authorize_file(&mut self, path: impl AsRef<Path>) -> anyhow::Result<PathBuf> {
         let canonical = canonical_existing(path.as_ref())?;
-        if let Some(parent) = canonical.parent() {
-            self.roots.insert(parent.to_path_buf());
-        }
+        self.roots.insert(canonical.clone());
         Ok(canonical)
     }
 
@@ -51,4 +52,26 @@ impl SecurityState {
 fn canonical_existing(path: &Path) -> anyhow::Result<PathBuf> {
     path.canonicalize()
         .with_context(|| format!("Cannot access path: {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opening_one_document_does_not_grant_its_parent_directory() {
+        let mut state = SecurityState::default();
+        let dir = std::env::temp_dir().join(format!("moyue-scope-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("book.epub");
+        std::fs::write(&path, b"test").unwrap();
+        assert!(state.authorize_root(&path).is_err());
+        state.authorize_file(&path).unwrap();
+        assert!(state.assert_allowed_existing(&path).is_ok());
+        assert!(state.assert_allowed_existing(&dir).is_err());
+        assert!(state.assert_allowed_for_write(dir.join("other.md")).is_err());
+        state.authorize_root(&dir).unwrap();
+        assert!(state.assert_allowed_for_write(dir.join("other.md")).is_ok());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

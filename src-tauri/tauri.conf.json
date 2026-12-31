@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "墨阅",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "com.moyue.markdownreader",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "墨阅 Markdown Reader",
+        "title": "墨阅 Moyue",
         "width": 1320,
         "height": 860,
         "minWidth": 980,
@@ -27,14 +27,27 @@
     "active": true,
     "targets": "all",
     "category": "Productivity",
-    "shortDescription": "Local Markdown reader and knowledge base",
-    "longDescription": "Moyue is a local-first Markdown desktop reader with editing, search, backlinks, tags and graph views.",
+    "shortDescription": "Local document reader and Markdown knowledge base",
+    "longDescription": "Moyue reads EPUB, PDF, DOCX, text, CSV, XMind and HTML locally alongside a Markdown editor and knowledge base.",
     "fileAssociations": [
       {
         "ext": ["md", "markdown"],
         "name": "Markdown Document",
         "description": "Markdown document",
         "role": "Editor"
+      },
+      {
+        "ext": ["epub", "pdf", "txt", "docx", "csv", "html", "htm"],
+        "contentTypes": ["org.idpf.epub-container", "org.openxmlformats.wordprocessingml.document", "public.comma-separated-values-text"],
+        "name": "Moyue Document",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["xmind"],
+        "name": "XMind Document",
+        "role": "Viewer",
+        "rank": "Alternate"
       }
     ],
     "macOS": {

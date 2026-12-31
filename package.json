@@ -1,11 +1,12 @@
 {
   "name": "moyue-markdown-reader",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:web": "tsc && vite build --mode web",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -38,8 +39,10 @@
     "@uiw/react-codemirror": "^4.25.11",
     "clsx": "^2.1.1",
     "dompurify": "^3.4.13",
+    "fflate": "^0.8.4",
     "katex": "^0.18.1",
     "lucide-react": "^1.28.0",
+    "mammoth": "^1.13.1",
     "markdown-it": "^15.0.0",
     "markdown-it-anchor": "^9.2.1",
     "markdown-it-attrs": "^5.0.1",
@@ -48,6 +51,8 @@
     "markdown-it-footnote": "^4.0.0",
     "markdown-it-task-lists": "^2.1.1",
     "mermaid": "^11.16.1",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-force-graph-2d": "^1.29.1",
@@ -63,6 +68,7 @@
     "@types/markdown-it": "^14.1.2",
     "@types/markdown-it-anchor": "^4.0.4",
     "@types/markdown-it-footnote": "^3.0.4",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
@@ -72,6 +78,7 @@
     "tailwindcss": "^3.4.17",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^4.1.10"
   }
 }

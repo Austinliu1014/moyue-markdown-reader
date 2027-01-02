@@ -22,7 +22,7 @@ vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }),
 }));
 vi.mock("../../src/features/graph/GraphPanel", () => ({ GraphPanel: () => null }));
-vi.mock("../../src/features/settings/SettingsDialog", () => ({ SettingsDialog: () => null }));
+vi.mock("../../src/features/settings/SettingsDialog", () => ({ SettingsDialog: () => null, ReadingModeSelect: () => null }));
 
 function file(path: string, content = "original"): FileContent {
   return { path, relativePath: path.split("/").at(-1)!, content, size: content.length, modified: 1, encoding: "UTF-8", lineEnding: "LF" };

@@ -38,7 +38,8 @@ import { PreviewPane } from "../features/reader/PreviewPane";
 import { DocumentPane } from "../features/reader/DocumentPane";
 import { RightPanel } from "../features/properties/RightPanel";
 import { GraphPanel } from "../features/graph/GraphPanel";
-import { SettingsDialog } from "../features/settings/SettingsDialog";
+import { readingPreferences, readingStyle } from "../features/reader/reading";
+import { ReadingModeSelect, SettingsDialog } from "../features/settings/SettingsDialog";
 import { version as APP_VERSION } from "../../package.json";
 
 const saveDocument = createDocumentSaveQueue(api.saveMarkdown);
@@ -61,7 +62,20 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
   const mode = editable ? store.mode : "read";
 
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop) {
+      const key = "moyue.reading.v1";
+      try {
+        const saved = localStorage.getItem(key);
+        if (saved) store.hydrateSession(JSON.parse(saved));
+      } catch { /* Some browsers disable storage for local files. */ }
+      return useAppStore.subscribe((next, previous) => {
+        const prefs = { ...readingPreferences(next), locale: next.locale, theme: next.theme };
+        if (Object.keys(prefs).every((k) => next[k as keyof typeof prefs] === previous[k as keyof typeof prefs])) return;
+        try {
+          localStorage.setItem(key, JSON.stringify(prefs));
+        } catch { /* Preferences remain available for this window. */ }
+      });
+    }
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenDrop: (() => void) | undefined;
@@ -168,8 +182,12 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle("dark", store.theme === "dark");
+    const system = window.matchMedia?.("(prefers-color-scheme: dark)");
+    const apply = () => root.classList.toggle("dark", store.theme === "dark" || (store.theme === "system" && !!system?.matches));
     root.dataset.theme = store.theme;
+    apply();
+    system?.addEventListener("change", apply);
+    return () => system?.removeEventListener("change", apply);
   }, [store.theme]);
 
   useEffect(() => {
@@ -195,6 +213,12 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
     store.tabs.length,
     store.fontSize,
     store.readingWidth,
+    store.layout,
+    store.eyeCare,
+    store.paperColor,
+    store.letterSpacing,
+    store.lineHeight,
+    store.paragraphSpacing,
   ]);
 
   useEffect(() => {
@@ -423,8 +447,9 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
           {activeTab && (!activeTab.reader || activeTab.reader.kind === "txt") && <TooltipButton label={t(locale, "print")} onClick={() => window.print()}>
             <Printer size={17} />
           </TooltipButton>}
-          <TooltipButton label={t(locale, "settings")} onClick={() => setSettingsOpen(true)}>
-            <Settings size={17} />
+          {activeTab && mode !== "edit" && <ReadingModeSelect />}
+          <TooltipButton className="reading-settings-button" label={t(locale, "settings")} onClick={() => setSettingsOpen(true)}>
+            <span aria-hidden>Aa</span><Settings size={16} />
           </TooltipButton>
         </nav>
       </header>
@@ -486,7 +511,7 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
                 ))}
               </div>
               {activeTab && (
-                <div key={activeTab.path} className={`document-surface document-surface--${mode}`}>
+                <div key={activeTab.path} style={readingStyle(store)} data-paper={store.eyeCare} className={`document-surface document-surface--${mode}`}>
                   {(mode === "edit" || mode === "split") && (
                     <EditorPane
                       lineNumbersEnabled
@@ -500,8 +525,6 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
                     <DocumentPane key={activeTab.modified} tab={activeTab} reader={activeTab.reader} />
                   ) : (mode === "read" || mode === "split") && (
                     <PreviewPane
-                      fontSize={store.fontSize}
-                      readingWidth={store.readingWidth}
                       tab={activeTab}
                       trustedHtml={store.workspace?.htmlTrusted ?? false}
                     />
@@ -560,18 +583,7 @@ export function MoyueApp({ desktop = true }: { desktop?: boolean }) {
         </div>
       )}
 
-      <SettingsDialog
-        fontSize={store.fontSize}
-        locale={store.locale}
-        onFontSize={(fontSize) => useAppStore.setState({ fontSize })}
-        onLocale={store.setLocale}
-        onOpenChange={setSettingsOpen}
-        onReadingWidth={(readingWidth) => useAppStore.setState({ readingWidth })}
-        onTheme={store.setTheme}
-        open={settingsOpen}
-        readingWidth={store.readingWidth}
-        theme={store.theme}
-      />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 }

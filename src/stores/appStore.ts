@@ -14,6 +14,7 @@ import type {
   WorkspaceSummary,
 } from "../types/domain";
 import { detectLocale } from "../i18n";
+import { readingPreferences, type ReadingPreferences } from "../features/reader/reading";
 
 export interface OpenTab {
   reader?: FileContent["reader"];
@@ -29,7 +30,7 @@ export interface OpenTab {
   cursorColumn: number;
 }
 
-export interface AppStoreState {
+export interface AppStoreState extends ReadingPreferences {
   locale: Locale;
   theme: SessionState["theme"];
   mode: EditorMode;
@@ -38,8 +39,6 @@ export interface AppStoreState {
   rightCollapsed: boolean;
   leftWidth: number;
   rightWidth: number;
-  fontSize: number;
-  readingWidth: number;
   workspace?: WorkspaceSummary;
   tree: FileNode[];
   tags: TagInfo[];
@@ -82,8 +81,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   rightCollapsed: false,
   leftWidth: 280,
   rightWidth: 300,
-  fontSize: 16,
-  readingWidth: 860,
+  ...readingPreferences(),
   tree: [],
   tags: [],
   graph: { nodes: [], edges: [] },
@@ -165,8 +163,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       rightCollapsed: state.rightCollapsed,
       locale: state.locale,
       theme: state.theme,
-      readingWidth: state.readingWidth,
-      fontSize: state.fontSize,
+      ...readingPreferences(state),
     };
   },
   hydrateSession: (session) =>
@@ -177,8 +174,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       sidebarPanel: isSidebarPanel(session.sidebarPanel) ? session.sidebarPanel : state.sidebarPanel,
       leftCollapsed: session.leftCollapsed ?? state.leftCollapsed,
       rightCollapsed: session.rightCollapsed ?? state.rightCollapsed,
-      readingWidth: session.readingWidth ?? state.readingWidth,
-      fontSize: session.fontSize ?? state.fontSize,
+      ...readingPreferences({ ...state, ...session }),
     })),
 }));
 

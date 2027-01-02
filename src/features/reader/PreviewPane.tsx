@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
+import { FlowReader } from "./FlowReader";
 import { renderMarkdown } from "../../markdown/renderer/markdown";
 import type { OpenTab } from "../../stores/appStore";
 
 interface Props {
   tab: OpenTab;
   trustedHtml: boolean;
-  fontSize: number;
-  readingWidth: number;
 }
 
-export function PreviewPane({ tab, trustedHtml, fontSize, readingWidth }: Props) {
+export function PreviewPane({ tab, trustedHtml }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const rendered = useMemo(() => {
     try {
@@ -62,14 +61,10 @@ export function PreviewPane({ tab, trustedHtml, fontSize, readingWidth }: Props)
       });
   }, [rendered.html, rendered.error]);
 
-  return (
-    <article
-      ref={ref}
-      className="markdown-body"
-      style={{ fontSize, maxWidth: readingWidth }}
-      dangerouslySetInnerHTML={{ __html: rendered.html }}
-    />
-  );
+  const article = useMemo(() => (
+    <article ref={ref} className="markdown-body" dangerouslySetInnerHTML={{ __html: rendered.html }} />
+  ), [rendered.html]);
+  return <FlowReader>{article}</FlowReader>;
 }
 
 function escapeHtml(value: string) {

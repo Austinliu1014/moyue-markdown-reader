@@ -1,3 +1,5 @@
+import type { ReadingPreferences } from "../features/reader/reading";
+
 export type Locale = "zh-CN" | "en";
 export type EditorMode = "read" | "edit" | "split";
 export type SidebarPanel =
@@ -145,7 +147,7 @@ export interface DocumentMetadata {
   outline: OutlineItem[];
 }
 
-export interface SessionState {
+export interface SessionState extends ReadingPreferences {
   workspaceRoot?: string;
   openTabs: string[];
   activePath?: string;
@@ -155,6 +157,4 @@ export interface SessionState {
   rightCollapsed: boolean;
   locale: Locale;
   theme: "light" | "dark" | "system" | "sepia" | "contrast";
-  readingWidth: number;
-  fontSize: number;
 }
